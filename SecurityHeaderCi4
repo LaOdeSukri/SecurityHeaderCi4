@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Filters;
+
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use CodeIgniter\Filters\FilterInterface;
+
+class SecurityHeaders implements FilterInterface
+{
+    public function before(RequestInterface $request, $arguments = null)
+    {
+        // Tidak digunakan
+    }
+
+    public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)
+    {
+        // --- Generate nonce untuk inline script & style ---
+        $nonce = base64_encode(random_bytes(16));
+
+        // Simpan di session agar bisa dipakai di view
+        if (session_status() === PHP_SESSION_NONE) {
+            session()->start();
+        }
+        session()->set('csp_nonce', $nonce);
+
+        // --- Header keamanan umum ---
+        $response->setHeader('X-Content-Type-Options', 'nosniff');
+        $response->setHeader('X-Frame-Options', 'SAMEORIGIN');
+        $response->setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        $response->setHeader('X-XSS-Protection', '1; mode=block');
+        $response->setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+
+        // HSTS jika HTTPS
+        if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+            $response->setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+        }
+
+        // --- Content-Security-Policy lengkap ---
+        $csp = "default-src 'self'; ";
+        $csp .= "script-src 'self' 'nonce-{$nonce}' https://cdn.jsdelivr.net https://unpkg.com https://code.jquery.com https://cdn.ckeditor.com https://cdn.datatables.net https://cdn.jsdelivr.net/npm/sweetalert2@11 https://cdn.jsdelivr.net/npm/apexcharts https://cdn.jsdelivr.net/npm/bootstrap https://cdnjs.cloudflare.com; ";
+        $csp .= "style-src 'self' 'nonce-{$nonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://cdn.datatables.net https://cdn.jsdelivr.net/npm/bootstrap; ";
+        $csp .= "img-src 'self' data: https:; ";
+        $csp .= "font-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com data:; ";
+        $csp .= "connect-src 'self' https:; ";
+        $csp .= "frame-src 'self' https://www.youtube.com; ";
+        $csp .= "object-src 'none'; ";
+        $csp .= "base-uri 'self'; ";
+        $csp .= "form-action 'self';";
+        $response->setHeader('Content-Security-Policy', $csp);
+
+        // --- Optional: Referrer Policy tambahan ---
+        $response->setHeader('Referrer-Policy', 'no-referrer-when-downgrade');
+
+        return $response;
+    }
+}
+
+/*
+<!-- Inline CSS -->
+<style nonce="<?= session('csp_nonce') ?>">
+    body { background: #071024; color: #fff; }
+</style>
+
+<!-- Inline JS -->
+<script nonce="<?= session('csp_nonce') ?>">
+    console.log('Inline script aman dengan nonce!');
+</script>
+*/
